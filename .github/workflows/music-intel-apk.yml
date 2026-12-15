@@ -34,7 +34,7 @@ jobs:
       - name: Inject music-intel module and verified patches
         run: |
           set -euo pipefail
-                    ZIP="$(ls -1 intertune-music-intel-bundle*.zip 2>/dev/null | head -n 1 || true)"
+          ZIP="$(ls -1 intertune-music-intel-bundle*.zip 2>/dev/null | head -n 1 || true)"
           if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
             echo "::error::Upload intertune-music-intel-bundle.zip to the repo root first."
             exit 1
@@ -84,12 +84,19 @@ jobs:
       - name: Run music-intel unit tests
         run: ./gradlew :music-intel:test --stacktrace
 
-      - name: Build debug APK and run unit tests
-        run: ./gradlew assembleCoreDebug lintCoreDebug testCoreDebugUnitTest --stacktrace -DskipFormatKtlint
+      - name: Build coreDebug APK
+        run: ./gradlew assembleCoreDebug -DskipFormatKtlint
 
       - name: Upload APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: app
           path: app/build/outputs/apk/core/debug/*.apk
-          
+          if-no-files-found: warn
+
+      - name: Run coreDebug unit tests
+        run: ./gradlew testCoreDebugUnitTest -DskipFormatKtlint
+
+      - name: Run coreDebug lint
+        run: ./gradlew lintCoreDebug -DskipFormatKtlint
