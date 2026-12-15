@@ -31,31 +31,32 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "cmake;3.31.6" "build-tools;36.0.0"
 
-      - name: Inject music-intel module and verified patches
+      - name: Inject music-intel Phase 2 and verified patches
         run: |
           set -euo pipefail
-          ZIP="$(ls -1 intertune-music-intel-bundle*.zip 2>/dev/null | head -n 1 || true)"
+          ZIP="$(ls -1 intertune-music-intel-phase2*.zip 2>/dev/null | head -n 1 || true)"
+          if [ -z "$ZIP" ]; then
+            ZIP="$(ls -1 intertune-music-intel-bundle*.zip 2>/dev/null | head -n 1 || true)"
+          fi
           if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
-            echo "::error::Upload intertune-music-intel-bundle.zip to the repo root first."
+            echo "::error::Upload intertune-music-intel-phase2.zip to the repo root first."
             exit 1
           fi
           echo "Using bundle: $ZIP"
           rm -rf /tmp/mi-bundle && mkdir -p /tmp/mi-bundle
           unzip -q -o "$ZIP" -d /tmp/mi-bundle
 
-          # 1. Copy pure-Kotlin :music-intel module
+          # 1. Pure-Kotlin :music-intel module (Phase 1)
           rm -rf music-intel
           cp -r /tmp/mi-bundle/music-intel ./music-intel
 
-          # 2. Copy InterTune <-> :music-intel adapter bridge
+          # 2. Bridge + Indic-safe SongVersions.kt (Phase 1)
           cp /tmp/mi-bundle/patches/InterTuneBridge.kt \
              app/src/main/java/com/dd3boh/outertune/engine/InterTuneBridge.kt
-
-          # 3. Copy Indic-safe SongVersions.kt (passes 18/18 upstream SongVersionsTest!)
           cp /tmp/mi-bundle/patches/SongVersions.kt \
              app/src/main/java/com/dd3boh/outertune/utils/SongVersions.kt
 
-          # 4. Wire :music-intel into settings.gradle.kts (idempotent)
+          # 3. Wire :music-intel into Gradle (idempotent)
           if ! grep -q 'include(":music-intel")' settings.gradle.kts; then
             python3 - << 'PY'
           import pathlib
@@ -66,8 +67,6 @@ jobs:
           p.write_text(txt.replace(target, target + '\ninclude(":music-intel")', 1), encoding="utf-8")
           PY
           fi
-
-          # 5. Wire :music-intel into app/build.gradle.kts (idempotent)
           if ! grep -q 'implementation(project(":music-intel"))' app/build.gradle.kts; then
             python3 - << 'PY'
           import pathlib
@@ -79,7 +78,26 @@ jobs:
           PY
           fi
 
-          echo "Injected :music-intel, InterTuneBridge.kt, SongVersions.kt, and Gradle wiring cleanly."
+          # 4. Phase 2 runtime + Compose UI + surgical Home/Queue/Settings patches (idempotent)
+          if [ -d /tmp/mi-bundle/app ]; then
+            cp -r /tmp/mi-bundle/app/* ./app/
+            for d in /tmp/mi-bundle/phase2-patches/*.diff; do
+              if patch --batch --dry-run --forward --fuzz=0 -p1 < "$d" >/dev/null 2>&1; then
+                echo "Applying: $(basename "$d")"
+                patch --batch --forward --fuzz=0 -p1 < "$d"
+              else
+                echo "Skipping already-applied: $(basename "$d")"
+              fi
+            done
+            # Hard assertion: verify every Phase 2 hook is actually wired in!
+            grep -q '"mi_reason"' app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
+            grep -q 'MusicIntelAndroidStore.rerankHomeRow' app/src/main/java/com/dd3boh/outertune/viewmodels/HomeViewModel.kt
+            grep -q 'MusicIntelAndroidStore.rerankAdaptiveSources' app/src/main/java/com/dd3boh/outertune/playback/MusicService.kt
+            grep -q 'MusicIntelHubCard(' app/src/main/java/com/dd3boh/outertune/ui/screens/settings/RecommendationsSettings.kt
+            grep -q 'fun loadEngineSnapshot()' app/src/main/java/com/dd3boh/outertune/viewmodels/RecommendationsViewModel.kt
+          fi
+
+          echo "Injected Phase 2 cleanly."
 
       - name: Run music-intel unit tests
         run: ./gradlew :music-intel:test --stacktrace
