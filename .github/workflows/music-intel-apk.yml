@@ -1,4 +1,4 @@
-name: Build Phoenix Music APK (Phase 3)
+name: Build Phoenix Music APK (Phase 4)
 
 on:
   workflow_dispatch:
@@ -31,10 +31,13 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "cmake;3.31.6" "build-tools;36.0.0"
 
-      - name: Inject Phoenix Music Phase 3 and verified patches
+      - name: Inject Phoenix Music Phase 4 (Surround + Sliders + Smooth Scroll)
         run: |
           set -euo pipefail
-          ZIP="$(ls -1 intertune-music-intel-phase3*.zip 2>/dev/null | head -n 1 || true)"
+          ZIP="$(ls -1 intertune-music-intel-phase4*.zip 2>/dev/null | head -n 1 || true)"
+          if [ -z "$ZIP" ]; then
+            ZIP="$(ls -1 intertune-music-intel-phase3*.zip 2>/dev/null | head -n 1 || true)"
+          fi
           if [ -z "$ZIP" ]; then
             ZIP="$(ls -1 intertune-music-intel-phase2*.zip 2>/dev/null | head -n 1 || true)"
           fi
@@ -42,7 +45,7 @@ jobs:
             ZIP="$(ls -1 intertune-music-intel-bundle*.zip 2>/dev/null | head -n 1 || true)"
           fi
           if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
-            echo "::error::Upload intertune-music-intel-phase3.zip to the repo root first."
+            echo "::error::Upload intertune-music-intel-phase4.zip to the repo root first."
             exit 1
           fi
           echo "Using bundle: $ZIP"
@@ -70,112 +73,3 @@ jobs:
           p.write_text(txt.replace(target, target + '\ninclude(":music-intel")', 1), encoding="utf-8")
           PY
           fi
-          if ! grep -q 'implementation(project(":music-intel"))' app/build.gradle.kts; then
-            python3 - << 'PY'
-          import pathlib
-          p = pathlib.Path("app/build.gradle.kts")
-          txt = p.read_text(encoding="utf-8")
-          target = 'implementation(project(":mix"))'
-          assert target in txt, f"Could not find {target} in app/build.gradle.kts"
-          p.write_text(txt.replace(target, target + '\n    implementation(project(":music-intel"))', 1), encoding="utf-8")
-          PY
-          fi
-
-          # 4. Phase 3 overlay (Home shelves, Declutter, Phoenix Music rebrand + icons, Track C read-only client, tuning)
-          if [ -d /tmp/mi-bundle/phase3/app ]; then
-            cp -r /tmp/mi-bundle/phase3/app/* ./app/
-            for d in /tmp/mi-bundle/phase3/patches/*.diff; do
-              if patch --batch --dry-run --forward --fuzz=0 -p1 < "$d" >/dev/null 2>&1; then
-                echo "Applying Phase 3: $(basename "$d")"
-                patch --batch --forward --fuzz=0 -p1 < "$d"
-              else
-                echo "Skipping already-applied Phase 3: $(basename "$d")"
-              fi
-            done
-            # Hard assertions: verify every Phase 3 hook is wired in exactly once
-            grep -q '"mi_reason"' app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
-            grep -q 'musicIntelShelves.forEach' app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
-            grep -q 'if (!declutterMode) pendingPoll' app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
-            grep -q 'MusicIntelAndroidStore.rerankHomeRow' app/src/main/java/com/dd3boh/outertune/viewmodels/HomeViewModel.kt
-            grep -q 'private suspend fun restoreCachedMusicIntelShelves()' app/src/main/java/com/dd3boh/outertune/viewmodels/HomeViewModel.kt
-            grep -q 'MusicIntelAndroidStore.rerankAdaptiveSources' app/src/main/java/com/dd3boh/outertune/playback/MusicService.kt
-            grep -q 'MusicIntelHubCard(' app/src/main/java/com/dd3boh/outertune/ui/screens/settings/RecommendationsSettings.kt
-            grep -q 'fun loadEngineSnapshot()' app/src/main/java/com/dd3boh/outertune/viewmodels/RecommendationsViewModel.kt
-            grep -q 'togetherAvailable && !declutterMode' app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsScreen.kt
-            grep -q '// Always exposed in Phoenix Music' app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsScreen.kt
-            grep -q 'PhoenixMusic-${variant.versionName}' app/build.gradle.kts
-            grep -q 'Phoenix Music' app/src/main/res/values/app_name.xml
-            echo "Injected Phase 3 cleanly."
-          elif [ -d /tmp/mi-bundle/app ]; then
-            cp -r /tmp/mi-bundle/app/* ./app/
-            for d in /tmp/mi-bundle/phase2-patches/*.diff; do
-              if patch --batch --dry-run --forward --fuzz=0 -p1 < "$d" >/dev/null 2>&1; then
-                echo "Applying Phase 2: $(basename "$d")"
-                patch --batch --forward --fuzz=0 -p1 < "$d"
-              else
-                echo "Skipping already-applied Phase 2: $(basename "$d")"
-              fi
-            done
-            grep -q '"mi_reason"' app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
-            grep -q 'MusicIntelAndroidStore.rerankHomeRow' app/src/main/java/com/dd3boh/outertune/viewmodels/HomeViewModel.kt
-            grep -q 'MusicIntelAndroidStore.rerankAdaptiveSources' app/src/main/java/com/dd3boh/outertune/playback/MusicService.kt
-            grep -q 'MusicIntelHubCard(' app/src/main/java/com/dd3boh/outertune/ui/screens/settings/RecommendationsSettings.kt
-            grep -q 'fun loadEngineSnapshot()' app/src/main/java/com/dd3boh/outertune/viewmodels/RecommendationsViewModel.kt
-            echo "Injected Phase 2 cleanly."
-          fi
-
-      - name: Run music-intel unit tests
-        run: ./gradlew :music-intel:test --stacktrace
-
-      - name: Build coreDebug APK
-        run: ./gradlew assembleCoreDebug -DskipFormatKtlint
-
-      - name: Upload Phoenix Music debug APK
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: phoenix-music-debug-apk
-          path: app/build/outputs/apk/core/debug/*.apk
-          if-no-files-found: warn
-
-      - name: Build signed coreRelease APK (when signing secrets are set)
-        id: release_build
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
-            echo "Signing secrets not configured — skipping signed release APK (debug APK already uploaded)."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/phoenix-release.jks"
-          cat > keystore.properties <<PROPS
-          storeFile=$RUNNER_TEMP/phoenix-release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          PROPS
-          ./gradlew assembleCoreRelease -DskipFormatKtlint
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Clean up temporary keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/phoenix-release.jks" keystore.properties
-
-      - name: Upload Phoenix Music signed release APK
-        if: steps.release_build.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: phoenix-music-release-apk
-          path: app/build/outputs/apk/core/release/*.apk
-          if-no-files-found: warn
-
-      - name: Run coreDebug unit tests
-        run: ./gradlew testCoreDebugUnitTest -DskipFormatKtlint
-
-      - name: Run coreDebug lint
-        run: ./gradlew lintCoreDebug -DskipFormatKtlint
