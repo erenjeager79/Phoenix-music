@@ -31,11 +31,12 @@ jobs:
       - name: Inject music-intel module and verified patches
         run: |
           set -euo pipefail
-          ZIP="intertune-music-intel-bundle.zip"
-          if [ ! -f "$ZIP" ]; then
-            echo "::error::Upload $ZIP to the repo root first."
+                    ZIP="$(ls -1 intertune-music-intel-bundle*.zip 2>/dev/null | head -n 1 || true)"
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "::error::Upload intertune-music-intel-bundle.zip to the repo root first."
             exit 1
           fi
+          echo "Using bundle: $ZIP"
           rm -rf /tmp/mi-bundle && mkdir -p /tmp/mi-bundle
           unzip -q -o "$ZIP" -d /tmp/mi-bundle
 
