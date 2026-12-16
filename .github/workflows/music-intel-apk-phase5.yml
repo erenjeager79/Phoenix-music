@@ -38,8 +38,8 @@ jobs:
       - name: Inject Phoenix Music Phase 5 (Dynamic-Leveler + Presets + Route Monitor + More Like This + Branding + Scroll Polish)
         run: |
           set -euo pipefail
-          ZIP="intertune-music-intel-phase5.zip"
-          if [ ! -f "$ZIP" ]; then
+                 ZIP="$(ls -1t intertune-music-intel-phase5*.zip 2>/dev/null | head -n 1 || true)"
+       if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
             echo "::error::Upload intertune-music-intel-phase5.zip to the repo root first (remove older phase ZIPs to keep one canonical artifact)."
             exit 1
           fi
